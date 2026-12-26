@@ -15,6 +15,14 @@
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
+  // ---------- version ----------
+
+  // Bump on every release, together with package.json, the CACHE name in sw.js
+  // and a line in CHANGELOG.md (a test checks they agree). A new cache name is
+  // what makes phones download the update.
+  const VERSION = '1.7.0';
+  const RELEASED = '2026-12-26';
+
   // ---------- dates (local calendar days as YYYY-MM-DD) ----------
 
   const pad = (n) => String(n).padStart(2, '0');
@@ -498,6 +506,7 @@
   }
 
   return {
+    VERSION, RELEASED,
     toKey, fromKey, addDays, diffDays, weekday, weekStart, weekOf,
     SEED, SEED_VERSION, addNewSeeds, defaultSettings, freshState, normalize, cleanExercise,
     INTRO_SECONDS, READY_SECONDS, unit, describe, buildPlan, repTargets, repsDone, nextExerciseStart, backTarget, estimateSeconds, summarize,

@@ -191,6 +191,37 @@
     input.click();
   }
 
+  // ---------- updates ----------
+  //
+  // The service worker serves the cached app, then fetches a new version in the
+  // background. When one takes over, a banner offers to reload into it (never on
+  // the first install). CSS hides the banner while a session or sheet is open, so
+  // it can't cover their buttons or lose something half-typed.
+
+  let swReg = null;
+  let updateReady = false;
+  const banner = document.createElement('div');
+  banner.className = 'update';
+  banner.hidden = true;
+  banner.setAttribute('role', 'status');
+  document.body.appendChild(banner);
+
+  function showUpdate() {
+    updateReady = true;
+    banner.innerHTML = '<span>A new version of DTF is ready</span><button data-action="apply-update">Reload</button>';
+    banner.hidden = false;
+    if (view === 'routine' && !R && !sheet) render();
+  }
+
+  function checkForUpdate() {
+    if (updateReady) { location.reload(); return; }
+    if (!swReg) { toast(`You have ${E.VERSION}`); return; }
+    swReg.update().then(() => {
+      if (swReg.installing || swReg.waiting) toast('Downloading the update…');
+      else if (!updateReady) toast(`Up to date · ${E.VERSION}`);
+    }).catch(() => toast('Can’t check while offline'));
+  }
+
   // ---------- cues: voice, tones, vibration, screen ----------
 
   // Built-in novelty voices on Apple devices; not useful for exercise cues.
@@ -901,6 +932,10 @@
       <h2 class="section-label">Safety</h2><div style="margin-top:10px;border-top:1px solid var(--line)">
       <button class="row-btn" data-action="disclaimer">Safety guidelines<span>›</span></button>
       <button class="row-btn" data-action="flags">Warning signs<span>›</span></button>
+      </div>
+      <h2 class="section-label">About</h2><div style="margin-top:10px;border-top:1px solid var(--line)">
+      <div class="row-btn"><b>Version</b><span id="version">${esc(E.VERSION)} · ${esc(E.fromKey(E.RELEASED).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }))}</span></div>
+      <button class="row-btn" data-action="check-update">Check for updates<span>${updateReady ? 'Ready to install' : '›'}</span></button>
       </div>`;
     return html;
   }
@@ -1312,6 +1347,12 @@
       case 'import':
         importData();
         break;
+      case 'check-update':
+        checkForUpdate();
+        break;
+      case 'apply-update':
+        location.reload();
+        break;
       // history
       case 'range':
         chartRange = Number(el.dataset.days);
@@ -1484,7 +1525,13 @@
   setInterval(checkDay, 60000);
 
   if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
-    navigator.serviceWorker.register('sw.js').catch(() => {});
+    const hadController = !!navigator.serviceWorker.controller;
+    navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadController) showUpdate(); });
+    navigator.serviceWorker.register('sw.js').then((reg) => {
+      swReg = reg;
+      // Look for a new version whenever the app comes back to the front.
+      document.addEventListener('visibilitychange', () => { if (!document.hidden && !R) reg.update().catch(() => {}); });
+    }).catch(() => {});
   }
 
   // Voices load asynchronously in most browsers.

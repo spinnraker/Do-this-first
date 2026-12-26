@@ -53,6 +53,6 @@ Built as a home-screen web app like Habito instead of Expo, so:
 - Exercises marked "Dr. Jo" follow Ask Doctor Jo (askdoctorjo.com): shoulder circles and the levator scapulae stretch from her cervical spondylosis routine, plus neck isometrics and a nerve glide (both off by default; check with your PT). New exercises are added once to existing routines without changing your edits. Her YouTube videos play inside the app (▶ on Today, "Watch video" in a session, which pauses first). Any exercise can have a video: paste a YouTube link in its edit sheet. Videos need an internet connection; everything else works offline.
 - Each session stores a snapshot of the exercises as they were when it started. Editing the routine only changes future sessions.
 - `app.js` handles the UI and saves to `localStorage` (`neckpt:v1`). Saved and imported data is checked when it loads. Anything that can't be read is kept under a `neckpt:v1:unreadable:*` key instead of being overwritten.
-- `sw.js` caches the app for offline use. Bump `CACHE` when you ship changes.
+- `sw.js` caches the app for offline use. Each release bumps the version in `engine.js`, `package.json`, `sw.js` and [CHANGELOG.md](CHANGELOG.md); `npm test` checks they agree. The app shows its version at the bottom of Routine, and a banner offers to reload when a new one has downloaded.
 
 This app times and logs the routine your clinician gave you. It isn't medical advice.

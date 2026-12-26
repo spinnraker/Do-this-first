@@ -478,3 +478,17 @@ input[type="range"]::-moz-range-thumb { width: 28px; height: 28px; border-radius
 .field input[type="url"] { width: 100%; font-size: 17px; padding: 8px 0 10px; border-bottom: 1px solid var(--line); border-radius: 0; }
 .field input[type="url"]:focus { border-bottom-color: var(--fg); outline: none; }
 .field input[type="url"]::placeholder { color: var(--muted); opacity: 1; }
+
+/* ---------- update banner ---------- */
+
+.update {
+  position: fixed; z-index: 15; left: 50%; transform: translateX(-50%);
+  top: calc(env(safe-area-inset-top) + 10px);
+  width: calc(100% - 32px); max-width: 448px;
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 10px 10px 10px 16px; border-radius: 14px;
+  background: var(--fg); color: var(--bg); font-size: 15px; font-weight: 600;
+}
+.update button { flex: none; height: 34px; padding: 0 14px; border-radius: 17px; background: var(--bg); color: var(--fg); font-weight: 700; }
+.update[hidden], .sheet:not([hidden]) ~ .update { display: none; }
+body:has(.update:not([hidden])) main { padding-top: calc(env(safe-area-inset-top) + 76px); } /* keep the tabs clear */

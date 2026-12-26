@@ -1,5 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
 const E = require('../engine.js');
 
 const AUTO = { paceMode: 'auto', paceSeconds: 4 };
@@ -259,4 +261,13 @@ test('express label survives a reload; bad values are dropped', () => {
   assert.deepEqual(state.sessions.map((x) => x.express), [5, null, null]);
   assert.equal(state.active.express, 10);
   assert.ok(E.toCsv(state.sessions).includes(',express 5 min\n'));
+});
+
+test('the version agrees everywhere it appears', () => {
+  const read = (f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
+  assert.match(E.VERSION, /^\d+\.\d+\.\d+$/);
+  assert.match(E.RELEASED, /^\d{4}-\d{2}-\d{2}$/);
+  assert.equal(JSON.parse(read('package.json')).version, E.VERSION, 'package.json');
+  assert.ok(read('sw.js').includes(`const CACHE = 'neckpt-${E.VERSION}'`), 'sw.js CACHE');
+  assert.ok(read('CHANGELOG.md').includes(`| **${E.VERSION}** |`), 'CHANGELOG.md');
 });
