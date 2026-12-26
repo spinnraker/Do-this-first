@@ -30,6 +30,15 @@ Controls: Pause/Resume, Back one rep, Skip exercise, End. **Stop & get seen** pa
 
 After the session there's an optional check-in: pain before and after (0–10), whether any exercise made arm tingling or numbness worse (with an offer to turn that exercise off), and a note.
 
+## Express versions
+
+Short on time? Pick **5**, **10** or **15 min** above the Start button (**Full** is the default each day). Express is built from the exercises you have turned on, so anything you turned off stays off:
+
+- It only cuts sets and reps, never above your routine. Hold and rest times don't change.
+- It fits in as many exercises as it can (stretches at 1 set, others at 5 reps), then adds sets and reps back with the time left. At 5 minutes some exercises are left out, starting with overlapping stretches and the warm-up.
+- A finished express session counts for the day and your streak, and is labelled in History.
+- A length is hidden if your full routine is already that short.
+
 ## Differences from the original spec
 
 Built as a home-screen web app like Habito instead of Expo, so:

@@ -145,6 +145,8 @@
   const str = (v, d = '') => (typeof v === 'string' ? v : d);
   const isKey = (v) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v);
 
+  const cleanExpress = (v) => (EXPRESS_MINUTES.includes(v) ? v : null);
+
   function cleanExercise(e, i) {
     if (!e || typeof e !== 'object' || !str(e.name).trim()) return null;
     return {
@@ -205,6 +207,7 @@
         tingling: Array.isArray(x.tingling) ? x.tingling.filter((t) => typeof t === 'string') : [],
         note: str(x.note),
         checkedIn: !!x.checkedIn,
+        express: cleanExpress(x.express),
         snapshot: x.snapshot.map(cleanExercise).filter(Boolean),
         results: x.results.filter((r) => r && typeof r.name === 'string'),
       });
@@ -222,6 +225,7 @@
         done: Array.isArray(a.done) ? a.done.filter(Number.isInteger) : [],
         skipped: Array.isArray(a.skipped) ? a.skipped.filter(Number.isInteger) : [],
         activeMs: Math.max(0, Number(a.activeMs) || 0),
+        express: cleanExpress(a.express),
       };
     }
     return { state: { seedVersion: Math.max(seedVersion, SEED_VERSION), exercises, settings, sessions, active }, dropped };
@@ -314,6 +318,62 @@
     return steps.reduce((sum, s) => sum + (s.duration == null ? tapSeconds : s.duration), 0);
   }
 
+  // ---------- express versions ----------
+
+  const EXPRESS_MINUTES = [5, 10, 15];
+  // What to keep first when time is short: posture and mobility, then one stretch
+  // per area, then the overlapping stretches and the warm-up. Your own exercises come last.
+  const EXPRESS_PRIORITY = ['chin-tucks', 'scap-squeezes', 'neck-rotations', 'upper-trap', 'doorway-pec',
+    'wall-angels', 'levator-scap', 'side-bends', 'shoulder-circles', 'neck-isometrics', 'nerve-glide'];
+  const EXPRESS_MIN_REPS = 5; // for rep exercises; stretches go down to one set
+
+  /**
+   * Shorten a routine to fit in `minutes`. Only sets/reps change, and never above
+   * the original; holds and rests stay as prescribed. First fits as many exercises
+   * as it can at a minimum dose, then hands the leftover time back evenly.
+   * Returns the full routine if it already fits, or [] if nothing does.
+   */
+  function expressRoutine(exercises, minutes, opts) {
+    const budget = minutes * 60;
+    const seconds = (e) => estimateSeconds(buildPlan([e], opts));
+    const total = exercises.reduce((sum, e) => sum + seconds(e), 0);
+    if (total <= budget) return exercises.map((e) => ({ ...e }));
+
+    const rank = (e) => {
+      const i = EXPRESS_PRIORITY.indexOf(e.id);
+      return i === -1 ? EXPRESS_PRIORITY.length : i;
+    };
+    const picked = [];
+    let used = 0;
+    for (const e of exercises.slice().sort((a, b) => rank(a) - rank(b))) {
+      const short = { ...e, reps: e.type === 'hold-sets' ? 1 : Math.min(e.reps, EXPRESS_MIN_REPS) };
+      const cost = seconds(short);
+      if (used + cost > budget) continue;
+      used += cost;
+      picked.push({ short, full: e.reps });
+    }
+    for (;;) {
+      let best = null;
+      for (const p of picked) {
+        if (p.short.reps >= p.full) continue;
+        const cost = seconds({ ...p.short, reps: p.short.reps + 1 }) - seconds(p.short);
+        const share = p.short.reps / p.full;
+        if (used + cost <= budget && (!best || share < best.share)) best = { p, cost, share };
+      }
+      if (!best) break;
+      best.p.short.reps++;
+      used += best.cost;
+    }
+    // Back to routine order.
+    return exercises.map((e) => picked.find((p) => p.short.id === e.id)).filter(Boolean).map((p) => p.short);
+  }
+
+  /** Express lengths worth offering: shorter than the full routine, with something in them. */
+  function expressOptions(exercises, opts) {
+    const total = estimateSeconds(buildPlan(exercises, opts));
+    return EXPRESS_MINUTES.filter((m) => total > m * 60 && expressRoutine(exercises, m, opts).length > 0);
+  }
+
   /** Per-exercise results and completion % for a finished (or ended) session. */
   function summarize(snapshot, steps, done, skipped, status, index) {
     const targets = repTargets(steps, snapshot.length);
@@ -382,7 +442,7 @@
   }
 
   function toCsv(sessions) {
-    const head = ['date', 'start_time', 'duration_min', 'status', 'completion_pct', 'pain_before', 'pain_after', 'tingling_worse', 'exercises', 'note'];
+    const head = ['date', 'start_time', 'duration_min', 'status', 'completion_pct', 'pain_before', 'pain_after', 'tingling_worse', 'exercises', 'note', 'routine'];
     const rows = sessions.slice().sort((a, b) => a.startedAt - b.startedAt).map((s) => {
       const t = new Date(s.startedAt);
       const name = (id) => (s.snapshot.find((e) => e.id === id) || { name: id }).name;
@@ -397,6 +457,7 @@
         s.tingling.map(name).join('; '),
         s.results.map((r) => `${r.name} ${r.repsDone}/${r.repsTarget}${r.status === 'done' ? '' : ` (${r.status})`}`).join('; '),
         s.note,
+        s.express ? `express ${s.express} min` : 'full',
       ].map(csvCell).join(',');
     });
     return [head.join(','), ...rows].join('\n') + '\n';
@@ -440,6 +501,7 @@
     toKey, fromKey, addDays, diffDays, weekday, weekStart, weekOf,
     SEED, SEED_VERSION, addNewSeeds, defaultSettings, freshState, normalize, cleanExercise,
     INTRO_SECONDS, READY_SECONDS, unit, describe, buildPlan, repTargets, repsDone, nextExerciseStart, backTarget, estimateSeconds, summarize,
+    EXPRESS_MINUTES, expressRoutine, expressOptions,
     doneDays, streak, programWeek, painSeries, skipCounts,
     toCsv, toIcs, videoId,
   };

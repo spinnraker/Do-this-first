@@ -40,6 +40,7 @@
   let lastToday = today();
   let chartRange = 30;
   let calMonth = today().slice(0, 7);
+  let express = null; // minutes, or null = full routine; not saved, so each day starts on full
 
   // ---------- storage ----------
 
@@ -76,6 +77,13 @@
   function plural(n, word) { return `${n} ${word}${n === 1 ? '' : 's'}`; }
   function exercises() { return state.exercises.slice().sort((a, b) => a.order - b.order); }
   function enabled() { return exercises().filter((e) => e.enabled); }
+  /** The express length in use, or null for the full routine (also if that length no longer applies). */
+  function expressPick() { return E.expressOptions(enabled(), state.settings).includes(express) ? express : null; }
+  /** Exercises the next session will run. */
+  function planned() {
+    const m = expressPick();
+    return m ? E.expressRoutine(enabled(), m, state.settings) : enabled();
+  }
   function sessionById(id) { return state.sessions.find((s) => s.id === id); }
 
   function shortDate(key) {
@@ -300,12 +308,12 @@
     Cues.unlock(s);
     let fresh = false;
     if (!state.active) {
-      const snapshot = enabled().map((e) => ({ ...e }));
+      const snapshot = planned().map((e) => ({ ...e }));
       if (!snapshot.length) { toast('Turn on at least one exercise'); return; }
       state.active = {
         id: uid(), date: today(), startedAt: Date.now(), snapshot,
         plan: { paceMode: s.paceMode, paceSeconds: s.paceSeconds },
-        stepIndex: 0, done: [], skipped: [], activeMs: 0,
+        stepIndex: 0, done: [], skipped: [], activeMs: 0, express: expressPick(),
       };
       save();
       fresh = true;
@@ -509,7 +517,7 @@
     return {
       id: a.id, date: a.date, startedAt: a.startedAt, endedAt: Date.now(), durationSec, status,
       completionPct: sum.completionPct, results: sum.results, snapshot: a.snapshot,
-      painBefore: null, painAfter: null, tingling: [], note: '', checkedIn: false,
+      painBefore: null, painAfter: null, tingling: [], note: '', checkedIn: false, express: a.express || null,
     };
   }
 
@@ -690,9 +698,16 @@
       </div>`;
     }).join('');
 
-    const list = enabled();
-    const est = Math.max(1, Math.round(E.estimateSeconds(E.buildPlan(list, s)) / 60));
-    const label = state.active ? 'Resume today’s session' : done.has(t) ? 'Do it again' : 'Start today’s routine';
+    const a = state.active;
+    const list = a ? a.snapshot : planned();
+    const est = Math.max(1, Math.round(E.estimateSeconds(E.buildPlan(list, a ? a.plan : s)) / 60));
+    const pick = a ? a.express : expressPick();
+    const options = a ? [] : E.expressOptions(enabled(), s);
+    const lengths = options.length ? `<div class="seg" role="group" aria-label="Session length" style="margin:0 0 16px">
+        ${options.map((m) => `<button data-action="express" data-min="${m}" aria-label="Express, ${m} minutes" aria-pressed="${pick === m}">${m} min</button>`).join('')}
+        <button data-action="express" data-min="" aria-label="Full routine" aria-pressed="${!pick}">Full</button>
+      </div>` : '';
+    const label = a ? 'Resume today’s session' : pick ? `Start ${pick}-minute express` : done.has(t) ? 'Do it again' : 'Start today’s routine';
 
     return `<div class="date">${esc(date)}</div><h1>${esc(day)}</h1>
       ${program}
@@ -703,11 +718,12 @@
       </div>
       <div class="week-edit" style="margin-top:20px">${cols}</div>
       <div class="start">
+        ${lengths}
         <button class="btn block big" data-action="start" ${list.length ? '' : 'disabled'}>${label}</button>
         <p class="start-sub">${list.length ? `${plural(list.length, 'exercise')} · about ${est} min` : 'No exercises on. Turn some on in Routine.'}</p>
       </div>
       ${done.has(t) && !state.active ? '<p class="all-done">That’s today done. See you tomorrow.</p>' : ''}
-      <h2 class="section-label">Today’s routine</h2>
+      <h2 class="section-label">${pick ? `${pick}-minute express` : 'Today’s routine'}</h2>
       <div class="list">${list.map((e, i) => `<div class="ex-row">
           <span class="ex-num">${i + 1}</span>
           <div class="habit-body">
@@ -759,7 +775,7 @@
         const pain = s.painBefore != null || s.painAfter != null ? ` · pain ${s.painBefore ?? '–'} → ${s.painAfter ?? '–'}` : '';
         return `<button class="srow" data-action="session" data-id="${esc(s.id)}">
           <div class="srow-head"><b>${esc(shortDate(s.date))}</b><span>${s.completionPct}%</span></div>
-          <div class="srow-sub">${minutes(s.durationSec)}${s.status === 'ended' ? ' · ended early' : ''}${pain}${s.tingling.length ? ' · tingling' : ''}</div>
+          <div class="srow-sub">${minutes(s.durationSec)}${s.express ? ` · ${s.express}-min express` : ''}${s.status === 'ended' ? ' · ended early' : ''}${pain}${s.tingling.length ? ' · tingling' : ''}</div>
           <div class="mini" aria-hidden="true"><i style="width:${s.completionPct}%"></i></div>
         </button>`;
       }).join('')}</div>`;
@@ -1148,7 +1164,7 @@
     const started = new Date(s.startedAt).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
     const name = (id) => (s.snapshot.find((e) => e.id === id) || { name: id }).name;
     return `<div class="sheet-top"><span></span><button class="done" data-action="close">Done</button></div>
-      <div class="date" style="margin-top:20px">${esc(started)}${s.status === 'ended' ? ' · ended early' : ''}</div>
+      <div class="date" style="margin-top:20px">${esc(started)}${s.express ? ` · ${s.express}-min express` : ''}${s.status === 'ended' ? ' · ended early' : ''}</div>
       <h1 id="sheet-title" tabindex="-1">${esc(shortDate(s.date))}</h1>
       <div class="stats">
         <div class="stat"><b>${s.completionPct}%</b><small>Done</small></div>
@@ -1176,6 +1192,10 @@
         view = el.dataset.view;
         render();
         window.scrollTo(0, 0);
+        break;
+      case 'express':
+        express = Number(el.dataset.min) || null;
+        render();
         break;
       case 'start':
         beginSession();
@@ -1452,6 +1472,7 @@
     const t = today();
     if (t !== lastToday) {
       lastToday = t;
+      express = null;
       if (!R) render();
     }
   }

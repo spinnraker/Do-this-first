@@ -218,3 +218,45 @@ test('existing routines get Dr. Jo videos once, without overwriting your own', (
   const cleared = { ...state, exercises: state.exercises.map((e) => ({ ...e, video: '' })) };
   assert.equal(E.normalize(cleared, '2026-11-14').state.exercises[0].video, '');
 });
+
+test('express versions fit the time, only cut sets/reps, and leave off exercises off', () => {
+  const on = E.SEED.filter((e) => e.enabled);
+  const order = on.map((e) => e.id);
+  let last = 0;
+  for (const opts of [AUTO, TAP]) {
+    last = 0;
+    assert.deepEqual(E.expressOptions(on, opts), [5, 10, 15]);
+    for (const m of E.EXPRESS_MINUTES) {
+      const list = E.expressRoutine(on, m, opts);
+      const sec = E.estimateSeconds(E.buildPlan(list, opts));
+      assert.ok(sec <= m * 60 && sec > m * 60 - 60, `${m} min took ${sec}s`);
+      assert.deepEqual(list.map((e) => e.id), order.filter((id) => list.some((e) => e.id === id)));
+      for (const e of list) {
+        const full = byId(e.id);
+        assert.ok(e.reps >= 1 && e.reps <= full.reps);
+        assert.deepEqual({ ...e, reps: 0 }, { ...full, reps: 0 });
+      }
+      assert.ok(list.length >= last);
+      last = list.length;
+    }
+  }
+  assert.equal(E.expressRoutine(on, 10, AUTO).length, on.length);
+  assert.equal(byId('chin-tucks').reps, 10); // originals untouched
+});
+
+test('express is not offered when the routine is already short or nothing fits', () => {
+  const short = [byId('chin-tucks')];
+  assert.deepEqual(E.expressOptions(short, AUTO), []);
+  assert.deepEqual(E.expressRoutine(short, 5, AUTO), short);
+  assert.deepEqual(E.expressOptions([], AUTO), []);
+  const long = [{ ...byId('doorway-pec'), id: 'mine', holdSeconds: 400 }];
+  assert.deepEqual(E.expressOptions(long, AUTO), [10, 15]);
+});
+
+test('express label survives a reload; bad values are dropped', () => {
+  const s = (express) => ({ date: '2026-11-04', snapshot: [], results: [], express });
+  const { state } = E.normalize({ exercises: [], sessions: [s(5), s('x'), s()], active: { date: '2026-11-04', snapshot: [], express: 10 } }, '2026-11-04');
+  assert.deepEqual(state.sessions.map((x) => x.express), [5, null, null]);
+  assert.equal(state.active.express, 10);
+  assert.ok(E.toCsv(state.sessions).includes(',express 5 min\n'));
+});
