@@ -45,7 +45,7 @@ Built as a home-screen web app like Habito instead of Expo, so:
 
 - **Reminders** go through Calendar. Routine → Add to Calendar creates a daily "Neck PT" event with an alert (one or two times a day). iPhone home-screen web apps can't schedule their own notifications.
 - **Haptics**: iPhone Safari has no vibration API, so cues are tones and voice instead. Android phones also vibrate.
-- **Voice and tones** use the Web Speech and Web Audio APIs. If you hear nothing, check the ringer switch and volume.
+- **Voice and tones** use the Web Speech and Web Audio APIs. On iOS 16.4+ the app asks to play as media so the ring switch shouldn't mute it, which can pause other music. If you hear nothing, tap Routine → Test sound, turn up the volume while it plays, and check that the phone isn't connected to Bluetooth.
 
 ## How it works
 

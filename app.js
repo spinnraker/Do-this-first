@@ -250,6 +250,9 @@
 
   const Cues = {
     ctx: null,
+    stale: false,  // the audio context may not have survived the background
+    primed: false, // speech has been started from a tap once
+    sayTimer: null,
     voice: true,
     voiceName: '',
     rate: 0.95,
@@ -262,33 +265,50 @@
       this.voiceName = opts.voiceName || '';
       this.rate = opts.voiceRate || 0.95;
       this.tones = opts.tones;
+      // iPhones mute web audio when the ring switch is on silent, unless the page
+      // says it is playing media (Safari 16.4+).
+      if (this.voice || this.tones) {
+        try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) { /* not supported */ }
+      }
       try {
         const AC = window.AudioContext || window.webkitAudioContext;
+        // After a call, a video or a trip to the background, iOS can leave the old
+        // context stuck (even one that says "running"), so start a new one.
+        if (this.ctx && (this.stale || this.ctx.state !== 'running')) {
+          this.ctx.close().catch(() => {});
+          this.ctx = null;
+        }
+        this.stale = false;
         if (AC && !this.ctx) this.ctx = new AC();
-        if (this.ctx && this.ctx.state !== 'running') this.ctx.resume();
+        if (this.ctx && this.ctx.state !== 'running') this.ctx.resume().catch(() => {});
       } catch (e) { /* no audio */ }
-      if (this.voice && 'speechSynthesis' in window) {
-        speechSynthesis.cancel();
+      if (this.voice && !this.primed && 'speechSynthesis' in window) {
+        this.primed = true;
         speechSynthesis.speak(new SpeechSynthesisUtterance(' '));
       }
     },
     say(text, interrupt) {
       if (!this.voice || !('speechSynthesis' in window)) return;
-      if (interrupt) speechSynthesis.cancel();
+      // Speech queued straight after a cancel can be dropped, so leave a short gap.
+      const busy = speechSynthesis.speaking || speechSynthesis.pending;
+      if (interrupt) this.stop();
       const u = new SpeechSynthesisUtterance(text);
       u.rate = this.rate;
       const v = findVoice(this.voiceName);
       if (v) { u.voice = v; u.lang = v.lang; }
       this.held.push(u);
       if (this.held.length > 20) this.held.shift();
-      speechSynthesis.speak(u);
+      if (interrupt && busy) this.sayTimer = setTimeout(() => speechSynthesis.speak(u), 80);
+      else speechSynthesis.speak(u);
     },
     stop() {
+      clearTimeout(this.sayTimer);
       if ('speechSynthesis' in window) speechSynthesis.cancel();
     },
     beep(freq, ms, delay = 0) {
       if (!this.tones || !this.ctx) return;
       try {
+        if (this.ctx.state !== 'running') this.ctx.resume().catch(() => {});
         const t = this.ctx.currentTime + delay;
         const o = this.ctx.createOscillator();
         const g = this.ctx.createGain();
@@ -302,8 +322,8 @@
       } catch (e) { /* ignore */ }
     },
     buzz(p) { if (this.tones && navigator.vibrate) navigator.vibrate(p); },
-    // Soft, low sine tones: a cue, not an alarm.
-    vol: 0.12,
+    // Soft, low sine tones: a cue, not an alarm, but loud enough for a phone on a table.
+    vol: 0.35,
     start() { this.beep(523, 260); this.buzz(30); },                       // hold begins
     release() { this.beep(659, 180); this.beep(523, 320, 0.2); this.buzz(20); }, // hold ends: gentle falling pair
     tick() { this.beep(440, 90); },                                        // last 3 seconds of a hold
@@ -892,6 +912,7 @@
       ${onOff('voice', 'Voice', 'Announces each exercise and side')}
       ${s.voice ? `<button class="row-btn" data-action="voices"><b>Voice</b><span>${esc(s.voiceName ? s.voiceName : 'Phone default')} ›</span></button>` : ''}
       ${onOff('tones', 'Tones', 'Soft beeps start and end each hold')}
+      ${s.voice || s.tones ? '<button class="row-btn" data-action="test-sound"><b>Test sound</b><span>Play ›</span></button>' : ''}
       </div>
       ${s.voice ? `<div class="field" style="margin-top:20px"><span>Speaking speed</span>
         <div class="seg">${RATES.map(([r, l]) => `<button data-action="rate" data-rate="${r}" aria-pressed="${Math.abs(s.voiceRate - r) < 0.01}">${l}</button>`).join('')}</div>
@@ -1294,6 +1315,12 @@
         openSheet({ type: 'video', ex: { name: d.name || 'Video', cue: d.cue, video: E.videoId(d.videoUrl) }, back });
         break;
       }
+      case 'test-sound':
+        Cues.unlock(state.settings);
+        Cues.release();
+        Cues.say('Sound is on.', true);
+        toast('Nothing? Turn up the volume and check Bluetooth');
+        break;
       case 'voices':
         openSheet({ type: 'voices' });
         break;
@@ -1518,7 +1545,7 @@
     }
   }
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) { if (R) pause(); }
+    if (document.hidden) { Cues.stale = true; if (R) pause(); }
     else { checkDay(); if (R) lockScreen(); }
   });
   window.addEventListener('pagehide', () => { if (R) pause(); });
