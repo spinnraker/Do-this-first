@@ -248,9 +248,46 @@
     return speechSynthesis.getVoices().find((v) => v.name === name) || null;
   }
 
+  // Soft, low sine tones: a cue, not an alarm, but loud enough for a phone on a table.
+  // Each note is [frequency, milliseconds, start in seconds].
+  const VOLUME = 0.35;
+  const CLIPS = {
+    silence: [[0, 50, 0]],
+    start: [[523, 260, 0]],
+    release: [[659, 180, 0], [523, 320, 0.2]],
+    tick: [[440, 90, 0]],
+    tap: [[392, 90, 0]],
+  };
+
+  /** A short WAV file. Clips keep working where Web Audio goes silent on iPhones after speech. */
+  function toneClip(notes) {
+    const rate = 44100;
+    const len = Math.ceil(Math.max(...notes.map(([, ms, at]) => at + ms / 1000 + 0.05)) * rate);
+    const v = new DataView(new ArrayBuffer(44 + len * 2));
+    const text = (at, t) => [...t].forEach((c, i) => v.setUint8(at + i, c.charCodeAt(0)));
+    text(0, 'RIFF'); v.setUint32(4, 36 + len * 2, true); text(8, 'WAVEfmt ');
+    v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true); // PCM, mono
+    v.setUint32(24, rate, true); v.setUint32(28, rate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
+    text(36, 'data'); v.setUint32(40, len * 2, true);
+    for (let i = 0; i < len; i++) {
+      let x = 0;
+      for (const [freq, ms, at] of notes) {
+        const t = i / rate - at;
+        const dur = ms / 1000;
+        if (t < 0 || t > dur) continue;
+        const fade = t < 0.02 ? t / 0.02 : Math.exp(-5 * (t - 0.02) / (dur - 0.02)) * Math.min(1, (dur - t) / 0.01);
+        x += Math.sin(2 * Math.PI * freq * t) * fade * VOLUME;
+      }
+      v.setInt16(44 + i * 2, Math.max(-1, Math.min(1, x)) * 32767, true);
+    }
+    return new Blob([v.buffer], { type: 'audio/wav' });
+  }
+
   const Cues = {
-    ctx: null,
-    stale: false,  // the audio context may not have survived the background
+    player: null,  // one audio element plays every tone
+    urls: {},
+    releasedAt: 0,
+    stale: false,  // the player may not have survived the background
     primed: false, // speech has been started from a tap once
     sayTimer: null,
     voice: true,
@@ -270,18 +307,13 @@
       if (this.voice || this.tones) {
         try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) { /* not supported */ }
       }
-      try {
-        const AC = window.AudioContext || window.webkitAudioContext;
-        // After a call, a video or a trip to the background, iOS can leave the old
-        // context stuck (even one that says "running"), so start a new one.
-        if (this.ctx && (this.stale || this.ctx.state !== 'running')) {
-          this.ctx.close().catch(() => {});
-          this.ctx = null;
-        }
+      // iOS lets an audio element play on its own once a tap has started it. After a
+      // trip to the background, begin again with a new one.
+      if (this.tones) {
+        if (!this.player || this.stale) this.player = new Audio();
         this.stale = false;
-        if (AC && !this.ctx) this.ctx = new AC();
-        if (this.ctx && this.ctx.state !== 'running') this.ctx.resume().catch(() => {});
-      } catch (e) { /* no audio */ }
+        this.play('silence');
+      }
       if (this.voice && !this.primed && 'speechSynthesis' in window) {
         this.primed = true;
         speechSynthesis.speak(new SpeechSynthesisUtterance(' '));
@@ -305,29 +337,24 @@
       clearTimeout(this.sayTimer);
       if ('speechSynthesis' in window) speechSynthesis.cancel();
     },
-    beep(freq, ms, delay = 0) {
-      if (!this.tones || !this.ctx) return;
+    /** Play one of CLIPS. Each play wakes the phone's audio again, even right after speech. */
+    play(name) {
+      if (!this.tones || !this.player) return;
+      // The next exercise can start right as a hold ends: let that tone finish.
+      if (name === 'tap' && Date.now() - this.releasedAt < 600) return;
+      if (name === 'release') this.releasedAt = Date.now();
       try {
-        if (this.ctx.state !== 'running') this.ctx.resume().catch(() => {});
-        const t = this.ctx.currentTime + delay;
-        const o = this.ctx.createOscillator();
-        const g = this.ctx.createGain();
-        o.frequency.value = freq;
-        g.gain.setValueAtTime(0.0001, t);
-        g.gain.exponentialRampToValueAtTime(this.vol, t + 0.02);
-        g.gain.exponentialRampToValueAtTime(0.0001, t + ms / 1000);
-        o.connect(g).connect(this.ctx.destination);
-        o.start(t);
-        o.stop(t + ms / 1000 + 0.02);
-      } catch (e) { /* ignore */ }
+        if (!this.urls[name]) this.urls[name] = URL.createObjectURL(toneClip(CLIPS[name]));
+        this.player.src = this.urls[name];
+        const p = this.player.play();
+        if (p) p.catch(() => {}); // replaced by the next clip, or blocked
+      } catch (e) { /* no audio */ }
     },
     buzz(p) { if (this.tones && navigator.vibrate) navigator.vibrate(p); },
-    // Soft, low sine tones: a cue, not an alarm, but loud enough for a phone on a table.
-    vol: 0.35,
-    start() { this.beep(523, 260); this.buzz(30); },                       // hold begins
-    release() { this.beep(659, 180); this.beep(523, 320, 0.2); this.buzz(20); }, // hold ends: gentle falling pair
-    tick() { this.beep(440, 90); },                                        // last 3 seconds of a hold
-    tap() { this.beep(392, 90); this.buzz(8); },
+    start() { this.play('start'); this.buzz(30); },     // hold begins
+    release() { this.play('release'); this.buzz(20); }, // hold ends: gentle falling pair
+    tick() { this.play('tick'); },                      // last 3 seconds of a hold
+    tap() { this.play('tap'); this.buzz(8); },
   };
 
   let wakeLock = null;

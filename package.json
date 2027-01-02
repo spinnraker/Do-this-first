@@ -1,6 +1,6 @@
 {
   "name": "neck-pt",
-  "version": "1.7.1",
+  "version": "1.7.2",
   "private": true,
   "description": "Offline-first daily neck PT routine: timed holds, rep counting, voice cues and history.",
   "scripts": {

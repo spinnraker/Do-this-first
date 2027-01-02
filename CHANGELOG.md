@@ -4,7 +4,8 @@ Your version is at the bottom of the Routine tab.
 
 | Version | Date | What changed |
 |---|---|---|
-| **1.7.1** | Jan 2, 2027 | Sound fixes: cues are set to play with the iPhone ring switch on silent, recover after calls, videos or switching apps, and beeps are louder. New Test sound button in Routine. |
+| **1.7.2** | Jan 2, 2027 | Beeps use sound clips, so they should no longer stop after the first exercise. |
+| 1.7.1 | Jan 2, 2027 | Sound fixes: cues are set to play with the iPhone ring switch on silent, recover after calls, videos or switching apps, and beeps are louder. New Test sound button in Routine. |
 | 1.7.0 | Dec 26, 2026 | Versions: see which one you have at the bottom of Routine, check for updates there, and get a banner to reload when a new one is ready. |
 | 1.6.0 | Dec 26, 2026 | Express: 5, 10 and 15 minute versions of your routine, above the Start button. |
 | 1.5.0 | Nov 14, 2026 | Dr. Jo's YouTube videos for the exercises, and your own video links. |
