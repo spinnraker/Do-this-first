@@ -1319,7 +1319,7 @@
         Cues.unlock(state.settings);
         Cues.release();
         Cues.say('Sound is on.', true);
-        toast('Nothing? Turn up the volume and check Bluetooth');
+        toast('Silent? Check volume and Bluetooth');
         break;
       case 'voices':
         openSheet({ type: 'voices' });
